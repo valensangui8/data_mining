@@ -36,7 +36,7 @@ class SpeedBinAverager:
             else:
                 means.append(np.nan)
         # forward/back fill missing bin means
-        means = pd.Series(means).fillna(method="ffill").fillna(method="bfill").values
+        means = pd.Series(means).ffill().bfill().values
         self.bin_edges_ = edges
         self.bin_means_ = means
         return self

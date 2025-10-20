@@ -8,7 +8,8 @@ def plot_model_comparison(df_metrics: pd.DataFrame):
     pivot = df_metrics.pivot_table(index="model", values=["mae", "rmse"], aggfunc="mean")
     ax = pivot.sort_values("mae").plot(kind="bar", subplots=True, layout=(1, 2), figsize=(10, 4), legend=False)
     plt.tight_layout()
-    return ax
+    fig = plt.gcf()
+    return fig, ax
 
 
 def plot_downsampling(df_ds: pd.DataFrame):
@@ -22,5 +23,5 @@ def plot_downsampling(df_ds: pd.DataFrame):
         ax[metric_i].grid(True)
     ax[0].legend()
     plt.tight_layout()
-    return ax
+    return fig, ax
 

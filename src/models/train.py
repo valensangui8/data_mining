@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import ElasticNet, LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
 
 from src.evaluation.metrics import mae, rmse
@@ -55,7 +57,11 @@ def train_and_evaluate(df: pd.DataFrame, random_state: int = 42) -> Tuple[List[M
 
     models: Dict[str, object] = {
         "linreg": LinearRegression(),
-        "elastic": ElasticNet(alpha=0.001, l1_ratio=0.1, random_state=random_state),
+        # Scale features and increase max_iter/tol to improve convergence stability
+        "elastic": make_pipeline(
+            StandardScaler(),
+            ElasticNet(alpha=0.001, l1_ratio=0.1, max_iter=10000, tol=1e-3, random_state=random_state),
+        ),
         "rf": RandomForestRegressor(n_estimators=200, random_state=random_state, n_jobs=-1),
         "gbr": GradientBoostingRegressor(random_state=random_state),
     }
