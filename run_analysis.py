@@ -16,8 +16,8 @@ from data.trip_segmenter import assign_trip_ids, filter_trips
 from preprocess.cleaning import clip_speed
 from preprocess.labels import derive_fuel_rate
 from features.speed_features import add_basic_kinematics, add_window_features
-from models.train import train_and_evaluate, save_models
-from experiments.downsampling import run_downsampling_study
+from models.train import train_and_evaluate, train_deep_learning_models, save_models
+from experiments.downsampling import run_downsampling_study, analyze_frequency_sensitivity
 from evaluation.report import plot_model_comparison, plot_downsampling
 
 def main():
@@ -61,18 +61,47 @@ def main():
     df = add_window_features(df, window_seconds=10)
     print(f"   ✓ Added kinematic and window features")
     
-    # 5. Train models
-    print("\n5. Training models...")
+    # 5. Train traditional models
+    print("\n5. Training traditional models...")
     results, models = train_and_evaluate(df)
     
-    print("\n   Model Performance (MAE / RMSE):")
+    print("\n   Traditional Model Performance (MAE / RMSE):")
     for r in results:
         print(f"   • {r.name:15s}: {r.mae:.4f} / {r.rmse:.4f}")
     
+    # 5b. Train deep learning models
+    print("\n5b. Training deep learning models...")
+    try:
+        deep_results, deep_models = train_deep_learning_models(df)
+        results.extend(deep_results)
+        models.update(deep_models)
+        
+        print("\n   Deep Learning Model Performance (MAE / RMSE):")
+        for r in deep_results:
+            print(f"   • {r.name:15s}: {r.mae:.4f} / {r.rmse:.4f}")
+    except Exception as e:
+        print(f"   ⚠️  Deep learning training failed: {e}")
+        print("   Continuing with traditional models only...")
+    
     # 6. Downsampling study
-    print("\n6. Running downsampling study...")
+    print("\n6. Running comprehensive downsampling study...")
     ds_results = run_downsampling_study(df)
-    print("   ✓ Completed frequency sensitivity analysis")
+    
+    if not ds_results.empty:
+        # Analyze frequency sensitivity
+        sensitivity_analysis = analyze_frequency_sensitivity(ds_results)
+        
+        print("\n   📈 Frequency Sensitivity Analysis:")
+        for model, analysis in sensitivity_analysis.items():
+            print(f"   • {model}:")
+            print(f"     - Critical frequency: {analysis['critical_frequency']:.2f} Hz")
+            print(f"     - Sensitivity score: {analysis['sensitivity_score']:.2f}")
+            print(f"     - Max degradation: {analysis['max_degradation']:.1f}%")
+            print(f"     - Robust frequencies: {analysis['robust_frequencies']}")
+        
+        print("   ✓ Completed comprehensive frequency sensitivity analysis")
+    else:
+        print("   ⚠️  Downsampling study failed - no results obtained")
     
     # 7. Generate plots
     print("\n7. Generating visualizations...")
@@ -92,17 +121,34 @@ def main():
     
     # 8. Save results
     print("\n8. Saving results...")
-    results_df.to_csv('outputs/model_metrics.csv', index=False)
-    ds_results.to_csv('outputs/downsampling_metrics.csv', index=False)
-    save_models(models, 'outputs/trained_models.joblib')
+    os.makedirs('src/output', exist_ok=True)
+    
+    results_df.to_csv('src/output/model_metrics.csv', index=False)
+    if not ds_results.empty:
+        ds_results.to_csv('src/output/downsampling_metrics.csv', index=False)
+        # Save sensitivity analysis
+        import json
+        with open('src/output/sensitivity_analysis.json', 'w') as f:
+            json.dump(sensitivity_analysis, f, indent=2)
+    
+    save_models(models, 'src/output/trained_models.joblib')
     
     print("\n✅ Analysis complete!")
-    print(f"   📁 Results saved to: outputs/")
+    print(f"   📁 Results saved to: src/output/")
     print(f"   📊 Best model: {min(results, key=lambda x: x.mae).name}")
     
     # Show best downsampling results
-    best_freq = ds_results.groupby('freq_hz')['mae'].mean().idxmin()
-    print(f"   📈 Best sampling frequency: {best_freq} Hz")
+    if not ds_results.empty:
+        best_freq = ds_results.groupby('freq_hz')['mae'].mean().idxmin()
+        print(f"   📈 Best sampling frequency: {best_freq} Hz")
+        
+        # Show bandwidth savings potential
+        original_samples = len(df)
+        best_freq_samples = ds_results[ds_results['freq_hz'] == best_freq]['n_samples'].iloc[0]
+        bandwidth_savings = (1 - best_freq_samples / original_samples) * 100
+        print(f"   💾 Potential bandwidth savings: {bandwidth_savings:.1f}%")
+    else:
+        print("   ⚠️  No downsampling results available")
 
 if __name__ == "__main__":
     main()

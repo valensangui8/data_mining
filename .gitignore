@@ -1,0 +1,37 @@
+# Ignorar carpetas específicas
+data/
+envs/
+
+# Archivos temporales del sistema
+.DS_Store
+Thumbs.db
+
+# Archivos de entorno
+.env
+*.env
+
+# Archivos de caché de Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Entornos virtuales comunes
+venv/
+.venv/
+env/
+ENV/
+
+# Archivos de configuración locales
+*.log
+*.sqlite3
+
+# Archivos de IDEs comunes
+.vscode/
+.idea/
+*.iml
+
+# Archivos de compilación o temporales
+build/
+dist/
+*.egg-info/

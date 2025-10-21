@@ -7,6 +7,7 @@ from typing import Dict, List, Tuple
 import joblib
 import numpy as np
 import pandas as pd
+import torch
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import ElasticNet, LinearRegression
 from sklearn.pipeline import make_pipeline
@@ -16,6 +17,10 @@ from sklearn.model_selection import train_test_split
 from src.evaluation.metrics import mae, rmse
 from src.features.speed_features import add_basic_kinematics, add_window_features
 from src.models.baselines import SpeedBinAverager
+from src.models.deep import (
+    FuelConsumptionLSTM, FuelConsumptionCNN, FuelConsumptionTransformer, 
+    DeepLearningTrainer, create_advanced_features
+)
 from src.preprocess.labels import derive_fuel_rate
 from src.utils.constants import COL_FUEL_RATE_ML_S, COL_SPEED, COL_SPEED_MS
 
@@ -88,6 +93,98 @@ def train_and_evaluate(df: pd.DataFrame, random_state: int = 42) -> Tuple[List[M
     return results, fitted
 
 
+def train_deep_learning_models(df: pd.DataFrame, random_state: int = 42) -> Tuple[List[ModelResult], Dict[str, object]]:
+    """
+    Train deep learning models with GPU acceleration.
+    """
+    print("🚀 Training deep learning models with GPU acceleration...")
+    
+    # Ensure labels
+    if COL_FUEL_RATE_ML_S not in df.columns:
+        df = derive_fuel_rate(df)
+    
+    # Create advanced features
+    df_advanced = create_advanced_features(df)
+    
+    # Select feature columns (exclude target and non-feature columns)
+    exclude_cols = [COL_FUEL_RATE_ML_S, 'time', 'trip_id', 'source_file', 'received_at', 'cloud_event_id']
+    feat_cols = [c for c in df_advanced.columns if c not in exclude_cols and df_advanced[c].dtype in ['float64', 'int64']]
+    
+    # Remove columns with too many NaN values
+    feat_cols = [c for c in feat_cols if df_advanced[c].isna().sum() < len(df_advanced) * 0.5]
+    
+    print(f"   Using {len(feat_cols)} features for deep learning")
+    
+    # Prepare data
+    X = df_advanced[feat_cols].fillna(0.0).values
+    y = df_advanced[COL_FUEL_RATE_ML_S].values
+    
+    # Remove rows with NaN targets
+    valid_mask = ~np.isnan(y)
+    X = X[valid_mask]
+    y = y[valid_mask]
+    
+    print(f"   Training with {len(X):,} samples")
+    
+    results = []
+    models = {}
+    
+    # Define deep learning models
+    deep_models = {
+        'lstm': FuelConsumptionLSTM(input_size=len(feat_cols), hidden_size=128, num_layers=3),
+        'cnn': FuelConsumptionCNN(input_size=len(feat_cols), sequence_length=10),
+        'transformer': FuelConsumptionTransformer(input_size=len(feat_cols), d_model=128, nhead=8)
+    }
+    
+    for model_name, model in deep_models.items():
+        try:
+            print(f"   Training {model_name.upper()}...")
+            
+            # Create trainer
+            trainer = DeepLearningTrainer(model, learning_rate=0.001)
+            
+            # Prepare data
+            train_loader, test_loader = trainer.prepare_data(X, y, sequence_length=10)
+            
+            # Train model
+            history = trainer.train(train_loader, test_loader, epochs=50, patience=5)
+            
+            # Evaluate
+            val_loss, predictions, targets = trainer.evaluate(test_loader)
+            
+            # Calculate metrics
+            mae_score = mae(targets, predictions)
+            rmse_score = rmse(targets, predictions)
+            
+            results.append(ModelResult(f"deep_{model_name}", mae_score, rmse_score))
+            models[f"deep_{model_name}"] = trainer
+            
+            print(f"   ✓ {model_name.upper()}: MAE={mae_score:.2f}, RMSE={rmse_score:.2f}")
+            
+        except Exception as e:
+            print(f"   ⚠️  Error training {model_name}: {e}")
+            continue
+    
+    return results, models
+
+
 def save_models(models: Dict[str, object], path: str) -> None:
-    joblib.dump(models, path)
+    # Separate deep learning models from sklearn models
+    sklearn_models = {}
+    deep_models = {}
+    
+    for name, model in models.items():
+        if name.startswith('deep_'):
+            deep_models[name] = model
+        else:
+            sklearn_models[name] = model
+    
+    # Save sklearn models with joblib
+    if sklearn_models:
+        joblib.dump(sklearn_models, path)
+    
+    # Save deep learning models separately
+    if deep_models:
+        deep_path = path.replace('.joblib', '_deep.pth')
+        torch.save({name: model.model.state_dict() for name, model in deep_models.items()}, deep_path)
 

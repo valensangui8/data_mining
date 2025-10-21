@@ -6,6 +6,9 @@ seaborn>=0.13
 joblib>=1.4
 pyyaml>=6.0
 python-dateutil>=2.9
+# Deep learning with GPU support
+torch>=2.0
+torchvision>=0.15
 # Optional, will be used if installed
 xgboost>=2.0; platform_system != "Darwin" or platform_machine != "arm64"
 lightgbm>=4.3; platform_system != "Darwin" or platform_machine != "arm64"
